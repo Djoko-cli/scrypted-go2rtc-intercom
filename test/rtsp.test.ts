@@ -1,0 +1,86 @@
+import assert from 'node:assert/strict';
+import net from 'node:net';
+import { test } from 'node:test';
+import { interleavedFrame, MiniRtspClient, parseSdp, trackUrl } from '../src/rtsp.ts';
+import { fakeGo2rtc, SDP } from './fake-go2rtc.ts';
+
+test('parseSdp finds the sendonly Opus backchannel', () => {
+    const medias = parseSdp(SDP);
+    assert.equal(medias.length, 3);
+    const back = medias.find(m => m.kind === 'audio' && m.direction === 'sendonly');
+    assert.ok(back);
+    assert.equal(back.control, 'trackID=2');
+    assert.deepEqual(back.rtpmaps[0], { payloadType: 98, codec: 'opus', clockRate: 48000, channels: 2 });
+    assert.deepEqual(back.rtpmaps[1], { payloadType: 0, codec: 'pcmu', clockRate: 8000, channels: undefined });
+});
+
+test('trackUrl', () => {
+    const base = 'rtsp://127.0.0.1:8554/cam?backchannel=1';
+    assert.equal(trackUrl(base, 'trackID=2'), base + '/trackID=2');
+    assert.equal(trackUrl(base, undefined), base);
+    assert.equal(trackUrl(base, 'rtsp://h/x/trackID=2'), 'rtsp://h/x/trackID=2');
+});
+
+test('interleavedFrame', () => {
+    const rtp = Buffer.alloc(300, 1);
+    const frame = interleavedFrame(4, rtp);
+    assert.deepEqual([...frame.subarray(0, 4)], [0x24, 4, 1, 44]);
+    assert.equal(frame.length, 304);
+});
+
+test('MiniRtspClient session against a fake go2rtc', async () => {
+    const srv = await fakeGo2rtc();
+    const url = `rtsp://127.0.0.1:${srv.port}/cam?backchannel=1`;
+    const client = new MiniRtspClient(url, 2000);
+    await client.connect();
+    await client.request('OPTIONS');
+
+    const describe = await client.request('DESCRIBE', { Accept: 'application/sdp' });
+    const track = parseSdp(describe.body).find(m => m.direction === 'sendonly')!;
+
+    const setup = await client.request('SETUP', { Transport: 'RTP/AVP/TCP;unicast;interleaved=0-1' }, trackUrl(url, track.control));
+    client.session = setup.headers['session'].split(';')[0];
+    const channel = parseInt(/interleaved=(\d+)/.exec(setup.headers['transport'])![1]);
+    assert.equal(channel, 4);
+
+    await client.request('PLAY');
+    const rtp = Buffer.alloc(100, 7);
+    rtp[0] = 0x80;
+    client.sendInterleaved(channel, rtp);
+    client.sendInterleaved(channel, rtp);
+
+    let closed = 0;
+    client.onClose(() => closed++);
+    client.close();
+    client.close(); // idempotent
+
+    const got = await srv.received;
+    assert.deepEqual(got.methods, ['OPTIONS', 'DESCRIBE', 'SETUP', 'PLAY', 'TEARDOWN']);
+    assert.equal(got.setupUrl, url + '/trackID=2');
+    assert.equal(got.frames.length, 2);
+    assert.deepEqual(got.errors, []);
+    assert.equal(got.frames[0][1], 4);
+    assert.deepEqual(got.frames[0].subarray(4), rtp);
+
+    await new Promise(r => setTimeout(r, 700));
+    assert.equal(closed, 1);
+    srv.close();
+});
+
+test('MiniRtspClient rejects a non 200 response', async () => {
+    const server = net.createServer(s => s.on('data', d => {
+        const cseq = /CSeq: (\d+)/.exec(d.toString())![1];
+        s.write(`RTSP/1.0 461 Unsupported Transport\r\nCSeq: ${cseq}\r\n\r\n`);
+    }));
+    await new Promise<void>(r => server.listen(0, '127.0.0.1', r));
+    const client = new MiniRtspClient(`rtsp://127.0.0.1:${(server.address() as net.AddressInfo).port}/x`, 2000);
+    await client.connect();
+    await assert.rejects(client.request('SETUP'), /461/);
+    client.close();
+    server.close();
+});
+
+test('MiniRtspClient refuses credentials in the URL', async () => {
+    const client = new MiniRtspClient('rtsp://u:p@127.0.0.1:8554/x');
+    assert.throws(() => client.connect(), /credentials/);
+});
