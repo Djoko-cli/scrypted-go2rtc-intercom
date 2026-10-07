@@ -53,11 +53,12 @@ export function startBackchannel(options: BackchannelOptions): BackchannelSessio
         await rtsp.request('OPTIONS');
 
         const describe = await rtsp.request('DESCRIBE', { Accept: 'application/sdp' });
-        const track = parseSdp(describe.body).find(m => m.kind === 'audio' && m.direction === 'sendonly');
-        if (!track) throw new Error('pas de piste de retour audio dans le SDP (go2rtc avec ?backchannel=1 attendu)');
+        const backchannels = parseSdp(describe.body).filter(m => m.kind === 'audio' && m.direction === 'sendonly');
+        if (!backchannels.length) throw new Error('pas de piste de retour audio dans le SDP (go2rtc avec ?backchannel=1 attendu)');
 
-        const opus = track.rtpmaps.find(r => r.codec === 'opus');
-        if (!opus) throw new Error('le retour audio ne propose pas Opus: ' + track.rtpmaps.map(r => r.codec).join(', '));
+        const track = backchannels.find(m => m.rtpmaps.some(r => r.codec === 'opus'));
+        if (!track) throw new Error('le retour audio ne propose pas Opus: ' + backchannels.flatMap(m => m.rtpmaps.map(r => r.codec)).join(', '));
+        const opus = track.rtpmaps.find(r => r.codec === 'opus')!;
 
         // go2rtc accepts TCP only and assigns the interleaved channel itself
         const setup = await rtsp.request('SETUP', { Transport: 'RTP/AVP/TCP;unicast;interleaved=0-1' }, trackUrl(url, track.control));
@@ -70,9 +71,13 @@ export function startBackchannel(options: BackchannelOptions): BackchannelSessio
         const socket = dgram.createSocket('udp4');
         udp = socket;
         await new Promise<void>((resolve, reject) => {
+            // a socket closed during bind (stop) gets neither the callback nor an error
+            const onClose = () => reject(new Error('intercom arrêté pendant le démarrage'));
             socket.once('error', reject);
+            socket.once('close', onClose);
             socket.bind(0, '127.0.0.1', () => {
                 socket.off('error', reject);
+                socket.off('close', onClose);
                 resolve();
             });
         });
@@ -110,6 +115,8 @@ export function startBackchannel(options: BackchannelOptions): BackchannelSessio
         stop();
         throw e;
     });
+    // callers that drop the session (superseded start) do not await ready: never an unhandled rejection
+    ready.catch(() => { });
 
     return { stop, ready, stopped: stoppedPromise };
 }

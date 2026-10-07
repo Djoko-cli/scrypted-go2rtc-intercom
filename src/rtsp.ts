@@ -69,6 +69,24 @@ export function interleavedFrame(channel: number, packet: Buffer): Buffer {
     return Buffer.concat([header, packet]);
 }
 
+// limits against a buggy or hostile server (go2rtc answers are a few hundred bytes)
+const MAX_BODY = 64 * 1024;
+const MAX_BUFFER = 128 * 1024;
+
+// a URL usable in an RTSP request line: rtsp(s) scheme, no whitespace or control character
+export function validateRtspUrl(url: string): string {
+    if (/[\s\x00-\x1f\x7f]/.test(url)) throw new Error('URL invalide : espace ou caractère de contrôle');
+    let u: URL;
+    try {
+        u = new URL(url);
+    } catch {
+        throw new Error('URL invalide : ' + url);
+    }
+    if (u.protocol !== 'rtsp:' && u.protocol !== 'rtsps:') throw new Error('URL invalide : schéma rtsp:// attendu');
+    if (u.username || u.password) throw new Error('URL invalide : pas d\'identifiants, utiliser rtsp://127.0.0.1');
+    return url;
+}
+
 export class MiniRtspClient {
     session?: string;
 
@@ -88,9 +106,8 @@ export class MiniRtspClient {
     }
 
     connect(): Promise<void> {
+        validateRtspUrl(this.url);
         const u = new URL(this.url);
-        if (u.username || u.password)
-            throw new Error('credentials in the backchannel URL are not supported, use rtsp://127.0.0.1');
 
         return new Promise((resolve, reject) => {
             // URL.hostname keeps the brackets of an IPv6 address
@@ -116,6 +133,7 @@ export class MiniRtspClient {
             });
             socket.on('close', () => {
                 clearTimeout(timer);
+                reject(new Error('RTSP connection closed')); // no effect once connected
                 this.waiting?.reject(new Error('RTSP connection closed'));
                 this.waiting = undefined;
                 this.closed = true;
@@ -179,8 +197,18 @@ export class MiniRtspClient {
         setTimeout(() => this.socket?.destroy(), 500);
     }
 
+    // closes the connection on a protocol error, rejecting the pending request with it
+    private fail(err: Error) {
+        this.waiting?.reject(err);
+        this.waiting = undefined;
+        this.buffer = Buffer.alloc(0);
+        this.close();
+    }
+
     private onData(data: Buffer) {
+        if (this.closed) return;
         this.buffer = Buffer.concat([this.buffer, data]);
+        if (this.buffer.length > MAX_BUFFER) return this.fail(new Error('RTSP response too large'));
 
         while (this.buffer.length > 0) {
             // interleaved frame from the server (ex. RTCP): skip it
@@ -203,7 +231,10 @@ export class MiniRtspClient {
                 if (i > 0) headers[line.substring(0, i).trim().toLowerCase()] = line.substring(i + 1).trim();
             }
 
-            const length = parseInt(headers['content-length'] || '0');
+            const contentLength = headers['content-length'] || '0';
+            if (!/^\d+$/.test(contentLength) || parseInt(contentLength) > MAX_BODY)
+                return this.fail(new Error('RTSP invalid Content-Length: ' + contentLength.substring(0, 20)));
+            const length = parseInt(contentLength);
             if (this.buffer.length < end + 4 + length) return;
 
             const body = this.buffer.subarray(end + 4, end + 4 + length).toString();

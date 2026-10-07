@@ -3,6 +3,7 @@ import sdk, {
     ScryptedInterface, ScryptedMimeTypes, Setting, Settings, SettingValue, VideoCamera, WritableDeviceState,
 } from '@scrypted/sdk';
 import { TEST_TONE_ARGS } from './ffmpeg.ts';
+import { validateRtspUrl } from './rtsp.ts';
 import { startBackchannel } from './session.ts';
 
 const { mediaManager } = sdk;
@@ -47,8 +48,10 @@ class IntercomMixin extends MixinDeviceBase<VideoCamera & Settings> implements I
 
     async putSetting(key: string, value: SettingValue): Promise<void> {
         if (key === `${GROUP_KEY}:backchannelUrl`) {
-            this.storage.setItem('backchannelUrl', String(value ?? '').trim());
-            this.onDeviceEvent(ScryptedInterface.Settings, undefined);
+            const url = String(value ?? '').trim();
+            if (url) validateRtspUrl(url);
+            this.storage.setItem('backchannelUrl', url);
+            this.onDeviceEvent(ScryptedInterface.Settings, undefined).catch(() => { });
             return;
         }
         if (key === `${GROUP_KEY}:test`) {
@@ -93,16 +96,15 @@ class IntercomMixin extends MixinDeviceBase<VideoCamera & Settings> implements I
         if (generation !== this.generation) return;
         if (!input.inputArguments?.length) throw new Error('entrée audio sans arguments ffmpeg');
 
+        const ffmpegPath = await mediaManager.getFFmpegPath();
+        if (generation !== this.generation) return;
+
         const session = startBackchannel({
             url,
             inputArguments: input.inputArguments,
-            ffmpegPath: await mediaManager.getFFmpegPath(),
+            ffmpegPath,
             log: message => this.console.log(message),
         });
-        if (generation !== this.generation) {
-            session.stop();
-            return;
-        }
         // registered before the handshake, so stopIntercom can abort it
         this.stopSession = session.stop;
 

@@ -14,7 +14,7 @@ test('test tone -> RTP Opus 20 ms', { skip: !hasFfmpeg && 'ffmpeg absent' }, asy
     const packets: Buffer[] = [];
     socket.on('message', p => packets.push(p));
 
-    const ssrc = 0x7ffffffe; // upper bound of what main.ts generates
+    const ssrc = 0x7ffffffe; // upper bound of what session.ts generates
     const ffmpeg = spawn('ffmpeg', opusRtpArgs(TEST_TONE_ARGS, 98, ssrc, socket.address().port), { stdio: ['ignore', 'ignore', 'pipe'] });
     let stderr = '';
     ffmpeg.stderr.on('data', d => stderr += d);

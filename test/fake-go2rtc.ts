@@ -1,7 +1,8 @@
 import net from 'node:net';
 import { interleavedFrame } from '../src/rtsp.ts';
 
-// SDP returned by go2rtc 1.9.14 for ?backchannel=1 (video + audio recvonly from the camera, backchannel sendonly)
+// SDP shaped like go2rtc's answer for ?backchannel=1 (video + audio recvonly from the camera, backchannel sendonly);
+// the real go2rtc announces Opus with payload type 0, see rtsp.test.ts
 export const SDP = [
     'v=0', 'o=- 0 0 IN IP4 0.0.0.0', 's=-', 't=0 0',
     'm=video 0 RTP/AVP 96', 'a=rtpmap:96 H264/90000', 'a=control:trackID=0', 'a=recvonly',
@@ -13,6 +14,7 @@ export const SDP = [
 export interface FakeOptions {
     setupDelayMs?: number; // delay of the SETUP response
     closeAfterPlayMs?: number; // the server drops the connection after PLAY
+    sdp?: string; // DESCRIBE body, SDP by default
 }
 
 export interface FakeResult {
@@ -64,7 +66,8 @@ export function fakeGo2rtc(options: FakeOptions = {}): Promise<{ port: number; r
                     result.methods.push(method);
 
                     if (method === 'DESCRIBE') {
-                        reply(cseq, `Content-Type: application/sdp\r\nContent-Length: ${Buffer.byteLength(SDP)}\r\n`, SDP);
+                        const sdp = options.sdp ?? SDP;
+                        reply(cseq, `Content-Type: application/sdp\r\nContent-Length: ${Buffer.byteLength(sdp)}\r\n`, sdp);
                     } else if (method === 'SETUP') {
                         result.setupUrl = url;
                         if (!/Transport: RTP\/AVP\/TCP;unicast;interleaved=0-1/.test(head)) result.errors.push('SETUP transport');
