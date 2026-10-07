@@ -1,0 +1,75 @@
+# go2rtc Intercom for Scrypted
+
+[English](#english) · [Français](#français)
+
+## English
+
+A Scrypted plugin that adds two-way audio (`Intercom`) to existing RTSP cameras whose speaker is reachable through a go2rtc backchannel (`?backchannel=1`). Scrypted's HomeKit plugin then shows the microphone button in the Home app, and speech goes to the camera speaker.
+
+Built for Logitech Circle View cameras paired to go2rtc as a HomeKit controller (go2rtc with HomeKit backchannel support), but it works with any go2rtc stream whose backchannel accepts Opus.
+
+### How it works
+
+```
+Home app ─▶ Scrypted HomeKit ─startIntercom─▶ this plugin ─ffmpeg Opus RTP─▶ RTSP interleaved
+          ─▶ go2rtc rtsp://127.0.0.1:8554/<stream>?backchannel=1 ─▶ camera speaker
+```
+
+1. HomeKit calls `startIntercom` with the iPhone audio as an ffmpeg input.
+2. The plugin opens an RTSP session to go2rtc (OPTIONS, DESCRIBE, SETUP over TCP, PLAY) and picks the `sendonly` audio track that offers Opus.
+3. ffmpeg encodes Opus 48 kHz mono in 20 ms frames, sends RTP to a local UDP port, and the plugin relays each packet on the interleaved channel.
+4. `stopIntercom`, the end of ffmpeg or the end of the RTSP connection stops everything.
+
+### Setup
+
+1. Build and deploy: `npm install`, `npm run build`, `npx scrypted login <host>`, then `npm run scrypted-deploy <host>`.
+2. In Scrypted, open each camera, go to **Extensions** and enable **go2rtc Intercom**.
+3. In the camera settings, under **Interphone go2rtc**, set the URL to the go2rtc stream that carries the camera session, for example `rtsp://127.0.0.1:8554/camera_1?backchannel=1`. Use the base stream, not a derived ffmpeg stream.
+4. Press **Tester le haut-parleur**: the camera plays three beeps.
+5. Restart the HomeKit plugin so it picks up the new `Intercom` interface.
+
+Scrypted must reach go2rtc on 127.0.0.1 (same host, host network): go2rtc does not require RTSP credentials from localhost, and the plugin refuses credentials in the URL.
+
+### Tests
+
+```bash
+npm test
+```
+
+An end-to-end test runs against a real go2rtc binary when `GO2RTC_BIN` is set.
+
+## Français
+
+Un plugin Scrypted qui ajoute l'audio bidirectionnel (`Intercom`) à des caméras RTSP existantes dont le haut-parleur est joignable par un retour audio go2rtc (`?backchannel=1`). Le plugin HomeKit de Scrypted affiche alors le bouton micro dans l'app Maison, et la parole part vers le haut-parleur de la caméra.
+
+Conçu pour des Logitech Circle View appairées à go2rtc en contrôleur HomeKit (go2rtc avec retour audio HomeKit), mais il fonctionne avec tout flux go2rtc dont le retour audio accepte l'Opus.
+
+### Fonctionnement
+
+```
+App Maison ─▶ Scrypted HomeKit ─startIntercom─▶ ce plugin ─RTP Opus ffmpeg─▶ RTSP entrelacé
+           ─▶ go2rtc rtsp://127.0.0.1:8554/<flux>?backchannel=1 ─▶ haut-parleur de la caméra
+```
+
+1. HomeKit appelle `startIntercom` avec l'audio de l'iPhone sous forme d'entrée ffmpeg.
+2. Le plugin ouvre une session RTSP vers go2rtc (OPTIONS, DESCRIBE, SETUP en TCP, PLAY) et choisit la piste audio `sendonly` qui propose l'Opus.
+3. ffmpeg encode en Opus 48 kHz mono, par trames de 20 ms, et envoie le RTP sur un port UDP local ; le plugin relaie chaque paquet sur le canal entrelacé.
+4. `stopIntercom`, la fin de ffmpeg ou la fin de la connexion RTSP arrête tout.
+
+### Installation
+
+1. Construire et déployer : `npm install`, `npm run build`, `npx scrypted login <hôte>`, puis `npm run scrypted-deploy <hôte>`.
+2. Dans Scrypted, ouvrir chaque caméra, aller dans **Extensions** et activer **go2rtc Intercom**.
+3. Dans les réglages de la caméra, section **Interphone go2rtc**, renseigner l'URL du flux go2rtc qui porte la session de la caméra, par exemple `rtsp://127.0.0.1:8554/camera_1?backchannel=1`. Prendre le flux de base, pas un flux ffmpeg dérivé.
+4. Appuyer sur **Tester le haut-parleur** : la caméra joue trois bips.
+5. Redémarrer le plugin HomeKit pour qu'il prenne en compte la nouvelle interface `Intercom`.
+
+Scrypted doit joindre go2rtc sur 127.0.0.1 (même hôte, réseau hôte) : go2rtc n'exige pas d'identifiants RTSP depuis localhost, et le plugin refuse les identifiants dans l'URL.
+
+### Tests
+
+```bash
+npm test
+```
+
+Un essai de bout en bout tourne contre un vrai binaire go2rtc quand `GO2RTC_BIN` est défini.

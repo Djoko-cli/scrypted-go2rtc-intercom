@@ -1,0 +1,140 @@
+import sdk, {
+    FFmpegInput, Intercom, MediaObject, MixinDeviceBase, MixinProvider, ScryptedDeviceBase, ScryptedDeviceType,
+    ScryptedInterface, ScryptedMimeTypes, Setting, Settings, SettingValue, VideoCamera, WritableDeviceState,
+} from '@scrypted/sdk';
+import { TEST_TONE_ARGS } from './ffmpeg.ts';
+import { startBackchannel } from './session.ts';
+
+const { mediaManager } = sdk;
+
+const GROUP = 'Interphone go2rtc';
+const GROUP_KEY = 'go2rtcIntercom';
+
+const TEST_INPUT: FFmpegInput = { inputArguments: TEST_TONE_ARGS };
+
+class IntercomMixin extends MixinDeviceBase<VideoCamera & Settings> implements Intercom, Settings {
+    private generation = 0;
+    private stopSession?: () => void;
+
+    get backchannelUrl(): string {
+        return this.storage.getItem('backchannelUrl') || '';
+    }
+
+    async getSettings(): Promise<Setting[]> {
+        const settings: Setting[] = this.mixinDeviceInterfaces.includes(ScryptedInterface.Settings)
+            ? await this.mixinDevice.getSettings()
+            : [];
+
+        settings.push(
+            {
+                key: `${GROUP_KEY}:backchannelUrl`,
+                group: GROUP,
+                title: 'URL du retour audio go2rtc',
+                description: 'Flux de base de la caméra (celui qui porte la session HomeKit), ex. rtsp://127.0.0.1:8554/camera_1?backchannel=1',
+                value: this.backchannelUrl,
+                placeholder: 'rtsp://127.0.0.1:8554/<flux>?backchannel=1',
+            },
+            {
+                key: `${GROUP_KEY}:test`,
+                group: GROUP,
+                title: 'Tester le haut-parleur',
+                description: 'Joue trois bips (2 s) sur le haut-parleur de la caméra, par le même chemin que la parole.',
+                type: 'button',
+            },
+        );
+        return settings;
+    }
+
+    async putSetting(key: string, value: SettingValue): Promise<void> {
+        if (key === `${GROUP_KEY}:backchannelUrl`) {
+            this.storage.setItem('backchannelUrl', String(value ?? '').trim());
+            this.onDeviceEvent(ScryptedInterface.Settings, undefined);
+            return;
+        }
+        if (key === `${GROUP_KEY}:test`) {
+            const url = this.requireUrl();
+            await this.start(this.supersede(), url, TEST_INPUT);
+            return;
+        }
+        return this.mixinDevice.putSetting(key, value);
+    }
+
+    async startIntercom(media: MediaObject): Promise<void> {
+        const url = this.requireUrl();
+        // generation taken before any await: a stopIntercom during the conversion cancels this start
+        const generation = this.supersede();
+        const input = await mediaManager.convertMediaObjectToJSON<FFmpegInput>(media, ScryptedMimeTypes.FFmpegInput);
+        await this.start(generation, url, input);
+    }
+
+    async stopIntercom(): Promise<void> {
+        this.supersede();
+    }
+
+    release() {
+        this.supersede();
+        super.release();
+    }
+
+    private requireUrl(): string {
+        const url = this.backchannelUrl;
+        if (!url) throw new Error('URL du retour audio go2rtc non renseignée');
+        return url;
+    }
+
+    // invalidates any start in progress and stops the current session
+    private supersede(): number {
+        this.stopSession?.();
+        this.stopSession = undefined;
+        return ++this.generation;
+    }
+
+    private async start(generation: number, url: string, input: FFmpegInput) {
+        if (generation !== this.generation) return;
+        if (!input.inputArguments?.length) throw new Error('entrée audio sans arguments ffmpeg');
+
+        const session = startBackchannel({
+            url,
+            inputArguments: input.inputArguments,
+            ffmpegPath: await mediaManager.getFFmpegPath(),
+            log: message => this.console.log(message),
+        });
+        if (generation !== this.generation) {
+            session.stop();
+            return;
+        }
+        // registered before the handshake, so stopIntercom can abort it
+        this.stopSession = session.stop;
+
+        try {
+            await session.ready;
+        } catch (e) {
+            if (generation !== this.generation) return; // stopped or superseded meanwhile
+            this.console.error('intercom: échec du démarrage', e);
+            throw e;
+        }
+    }
+}
+
+class IntercomProvider extends ScryptedDeviceBase implements MixinProvider {
+    async canMixin(type: ScryptedDeviceType, interfaces: string[]): Promise<string[] | null | undefined> {
+        if (type !== ScryptedDeviceType.Camera && type !== ScryptedDeviceType.Doorbell) return null;
+        if (!interfaces.includes(ScryptedInterface.VideoCamera) || interfaces.includes(ScryptedInterface.Intercom)) return null;
+        return [ScryptedInterface.Intercom, ScryptedInterface.Settings];
+    }
+
+    async getMixin(mixinDevice: any, mixinDeviceInterfaces: ScryptedInterface[], mixinDeviceState: WritableDeviceState) {
+        return new IntercomMixin({
+            mixinDevice,
+            mixinDeviceInterfaces,
+            mixinDeviceState,
+            mixinProviderNativeId: this.nativeId,
+        });
+    }
+
+    async releaseMixin(id: string, mixinDevice: any) {
+        await mixinDevice.release();
+    }
+}
+
+export default new IntercomProvider();
