@@ -32,7 +32,7 @@ Scrypted must reach go2rtc on 127.0.0.1 (same host, host network): go2rtc does n
 
 ### UDP mode (talkd)
 
-For a camera whose speaker is a Mac running [PTZBot](https://github.com/Djoko-cli/ptzbot) (`talkd`), set the URL to `udp://<Mac address>:1986` instead. There is no RTSP session: ffmpeg converts the speech to raw PCM (16-bit little-endian, 16 kHz, mono) and sends one 640-byte datagram every 20 ms, the format `talkd` reads (the same as the `returnAudioTarget` of homebridge-camera-ffmpeg). The address must be one `talkd` accepts (its `allowedSources`). **Tester le haut-parleur** plays the three beeps on the Mac speakers.
+For a camera whose speaker is a Mac running [PTZBot](https://github.com/Djoko-cli/ptzbot) (`talkd`), set the URL to `udp://<IPv4 address of the Mac>:1986` instead. There is no RTSP session: ffmpeg converts the speech to raw PCM (16-bit little-endian, 16 kHz, mono) and sends one 640-byte datagram every 20 ms, the format `talkd` reads (the same as the `returnAudioTarget` of homebridge-camera-ffmpeg). `talkd` must accept the address the plugin sends from (its `allowedSources`): with Scrypted on the host network, the address of its host. **Tester le haut-parleur** plays the three beeps on the Mac speakers.
 
 ```
 Home app ─▶ Scrypted HomeKit ─startIntercom─▶ this plugin ─ffmpeg PCM 16 kHz─▶ UDP ─▶ talkd ─▶ Mac speakers
@@ -76,7 +76,7 @@ Scrypted doit joindre go2rtc sur 127.0.0.1 (même hôte, réseau hôte) : go2rtc
 
 ### Mode UDP (talkd)
 
-Pour une caméra dont le haut-parleur est un Mac où tourne [PTZBot](https://github.com/Djoko-cli/ptzbot) (`talkd`), renseigner plutôt l'URL `udp://<adresse du Mac>:1986`. Il n'y a pas de session RTSP : ffmpeg convertit la parole en PCM brut (16 bits petit-boutiste, 16 kHz, mono) et envoie un paquet de 640 octets toutes les 20 ms, le format que lit `talkd` (le même que le `returnAudioTarget` de homebridge-camera-ffmpeg). L'adresse d'envoi doit être acceptée par `talkd` (ses `allowedSources`). **Tester le haut-parleur** joue les trois bips sur les haut-parleurs du Mac.
+Pour une caméra dont le haut-parleur est un Mac où tourne [PTZBot](https://github.com/Djoko-cli/ptzbot) (`talkd`), renseigner plutôt l'URL `udp://<adresse IPv4 du Mac>:1986`. Il n'y a pas de session RTSP : ffmpeg convertit la parole en PCM brut (16 bits petit-boutiste, 16 kHz, mono) et envoie un paquet de 640 octets toutes les 20 ms, le format que lit `talkd` (le même que le `returnAudioTarget` de homebridge-camera-ffmpeg). `talkd` doit accepter l'adresse d'où le plugin envoie (ses `allowedSources`) : avec Scrypted en réseau hôte, l'adresse de son hôte. **Tester le haut-parleur** joue les trois bips sur les haut-parleurs du Mac.
 
 ```
 App Maison ─▶ Scrypted HomeKit ─startIntercom─▶ ce plugin ─PCM 16 kHz ffmpeg─▶ UDP ─▶ talkd ─▶ haut-parleurs du Mac

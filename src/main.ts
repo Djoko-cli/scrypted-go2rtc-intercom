@@ -2,7 +2,7 @@ import sdk, {
     FFmpegInput, Intercom, MediaObject, MixinDeviceBase, MixinProvider, ScryptedDeviceBase, ScryptedDeviceType,
     ScryptedInterface, ScryptedMimeTypes, Setting, Settings, SettingValue, VideoCamera, WritableDeviceState,
 } from '@scrypted/sdk';
-import { TEST_TONE_ARGS } from './ffmpeg.ts';
+import { TEST_TONE_ARGS, TEST_TONE_UDP_ARGS } from './ffmpeg.ts';
 import { startBackchannel } from './session.ts';
 import { parseTarget } from './target.ts';
 import { startUdpVoice } from './udp.ts';
@@ -13,6 +13,7 @@ const GROUP = 'Interphone go2rtc';
 const GROUP_KEY = 'go2rtcIntercom';
 
 const TEST_INPUT: FFmpegInput = { inputArguments: TEST_TONE_ARGS };
+const TEST_UDP_INPUT: FFmpegInput = { inputArguments: TEST_TONE_UDP_ARGS };
 
 class IntercomMixin extends MixinDeviceBase<VideoCamera & Settings> implements Intercom, Settings {
     private generation = 0;
@@ -33,7 +34,7 @@ class IntercomMixin extends MixinDeviceBase<VideoCamera & Settings> implements I
                 group: GROUP,
                 title: 'URL du retour audio',
                 description: 'Retour audio go2rtc : flux de base de la caméra (celui qui porte la session HomeKit), ex. rtsp://127.0.0.1:8554/camera_1?backchannel=1. '
-                    + 'Ou haut-parleurs d\'un Mac par talkd (PTZBot) : udp://<adresse du Mac>:1986, PCM 16 kHz en paquets de 20 ms.',
+                    + 'Ou haut-parleurs d\'un Mac par talkd (PTZBot) : udp://<adresse IPv4 du Mac>:1986, PCM 16 kHz en paquets de 20 ms.',
                 value: this.backchannelUrl,
                 placeholder: 'rtsp://127.0.0.1:8554/<flux>?backchannel=1',
             },
@@ -58,7 +59,7 @@ class IntercomMixin extends MixinDeviceBase<VideoCamera & Settings> implements I
         }
         if (key === `${GROUP_KEY}:test`) {
             const url = this.requireUrl();
-            await this.start(this.supersede(), url, TEST_INPUT);
+            await this.start(this.supersede(), url, parseTarget(url).kind === 'udp' ? TEST_UDP_INPUT : TEST_INPUT);
             return;
         }
         return this.mixinDevice.putSetting(key, value);
