@@ -3,8 +3,9 @@ import sdk, {
     ScryptedInterface, ScryptedMimeTypes, Setting, Settings, SettingValue, VideoCamera, WritableDeviceState,
 } from '@scrypted/sdk';
 import { TEST_TONE_ARGS } from './ffmpeg.ts';
-import { validateRtspUrl } from './rtsp.ts';
 import { startBackchannel } from './session.ts';
+import { parseTarget } from './target.ts';
+import { startUdpVoice } from './udp.ts';
 
 const { mediaManager } = sdk;
 
@@ -30,8 +31,9 @@ class IntercomMixin extends MixinDeviceBase<VideoCamera & Settings> implements I
             {
                 key: `${GROUP_KEY}:backchannelUrl`,
                 group: GROUP,
-                title: 'URL du retour audio go2rtc',
-                description: 'Flux de base de la caméra (celui qui porte la session HomeKit), ex. rtsp://127.0.0.1:8554/camera_1?backchannel=1',
+                title: 'URL du retour audio',
+                description: 'Retour audio go2rtc : flux de base de la caméra (celui qui porte la session HomeKit), ex. rtsp://127.0.0.1:8554/camera_1?backchannel=1. '
+                    + 'Ou haut-parleurs d\'un Mac par talkd (PTZBot) : udp://<adresse du Mac>:1986, PCM 16 kHz en paquets de 20 ms.',
                 value: this.backchannelUrl,
                 placeholder: 'rtsp://127.0.0.1:8554/<flux>?backchannel=1',
             },
@@ -39,7 +41,7 @@ class IntercomMixin extends MixinDeviceBase<VideoCamera & Settings> implements I
                 key: `${GROUP_KEY}:test`,
                 group: GROUP,
                 title: 'Tester le haut-parleur',
-                description: 'Joue trois bips (2 s) sur le haut-parleur de la caméra, par le même chemin que la parole.',
+                description: 'Joue trois bips (2 s) sur le haut-parleur, par le même chemin que la parole.',
                 type: 'button',
             },
         );
@@ -49,7 +51,7 @@ class IntercomMixin extends MixinDeviceBase<VideoCamera & Settings> implements I
     async putSetting(key: string, value: SettingValue): Promise<void> {
         if (key === `${GROUP_KEY}:backchannelUrl`) {
             const url = String(value ?? '').trim();
-            if (url) validateRtspUrl(url);
+            if (url) parseTarget(url);
             this.storage.setItem('backchannelUrl', url);
             this.onDeviceEvent(ScryptedInterface.Settings, undefined).catch(() => { });
             return;
@@ -81,7 +83,7 @@ class IntercomMixin extends MixinDeviceBase<VideoCamera & Settings> implements I
 
     private requireUrl(): string {
         const url = this.backchannelUrl;
-        if (!url) throw new Error('URL du retour audio go2rtc non renseignée');
+        if (!url) throw new Error('URL du retour audio non renseignée');
         return url;
     }
 
@@ -99,12 +101,11 @@ class IntercomMixin extends MixinDeviceBase<VideoCamera & Settings> implements I
         const ffmpegPath = await mediaManager.getFFmpegPath();
         if (generation !== this.generation) return;
 
-        const session = startBackchannel({
-            url,
-            inputArguments: input.inputArguments,
-            ffmpegPath,
-            log: message => this.console.log(message),
-        });
+        const target = parseTarget(url);
+        const log = (message: string) => this.console.log(message);
+        const session = target.kind === 'udp'
+            ? startUdpVoice({ host: target.host, port: target.port, inputArguments: input.inputArguments, ffmpegPath, log })
+            : startBackchannel({ url, inputArguments: input.inputArguments, ffmpegPath, log });
         // registered before the handshake, so stopIntercom can abort it
         this.stopSession = session.stop;
 

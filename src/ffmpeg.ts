@@ -12,5 +12,19 @@ export function opusRtpArgs(inputArguments: string[], payloadType: number, ssrc:
     ];
 }
 
+// ffmpeg arguments: any FFmpegInput -> raw PCM s16le 16 kHz mono, 640-byte UDP datagrams (20 ms), the format talkd reads
+export function pcmUdpArgs(inputArguments: string[], host: string, port: number): string[] {
+    return [
+        '-hide_banner', '-loglevel', 'error',
+        '-fflags', '+nobuffer', '-flags', 'low_delay', '-analyzeduration', '0', '-probesize', '32',
+        ...inputArguments,
+        '-vn', '-sn', '-dn',
+        // resampled first, then cut into frames of 320 samples: ffmpeg sends each frame as soon as it is ready,
+        // so one 20 ms datagram of 640 bytes per frame
+        '-acodec', 'pcm_s16le', '-ar', '16000', '-ac', '1', '-af', 'aresample=16000,asetnsamples=n=320',
+        '-f', 's16le', `udp://${host}:${port}?pkt_size=640`,
+    ];
+}
+
 // test tone played by the "test speaker" button: 3 beeps at 880 Hz over 2 s
 export const TEST_TONE_ARGS = ['-re', '-f', 'lavfi', '-i', 'sine=frequency=880:duration=2,volume=enable=gte(mod(t\\,0.66)\\,0.33):volume=0'];
