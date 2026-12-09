@@ -33,5 +33,13 @@
   },
   "devDependencies": {
     "@types/node": "^20.19.43"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Djoko-cli/scrypted-go2rtc-intercom.git"
+  },
+  "homepage": "https://github.com/Djoko-cli/scrypted-go2rtc-intercom#readme",
+  "bugs": {
+    "url": "https://github.com/Djoko-cli/scrypted-go2rtc-intercom/issues"
   }
 }
