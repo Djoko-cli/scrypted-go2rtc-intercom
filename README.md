@@ -20,6 +20,12 @@ Home app ─▶ Scrypted HomeKit ─startIntercom─▶ this plugin ─ffmpeg Op
 3. ffmpeg encodes Opus 48 kHz mono in 20 ms frames, sends RTP to a local UDP port, and the plugin relays each packet on the interleaved channel.
 4. `stopIntercom`, the end of ffmpeg or the end of the RTSP connection stops everything.
 
+### Requirements
+
+- **go2rtc with two-way audio for HomeKit cameras that use Opus**: pull request [AlexxIT/go2rtc#2551](https://github.com/AlexxIT/go2rtc/pull/2551), open as of December 2026. Until it is merged, build go2rtc from its branch, [`pr/homekit-backchannel`](https://github.com/Djoko-cli/go2rtc/tree/pr/homekit-backchannel) of the Djoko-cli/go2rtc fork. Pull request [#2550](https://github.com/AlexxIT/go2rtc/pull/2550) fixes the audio timestamps of the same cameras.
+- **A HomeKit camera with a speaker, paired with go2rtc** (a `homekit://` source), whose go2rtc stream Scrypted reaches on 127.0.0.1.
+- **Scrypted** and its HomeKit plugin.
+
 ### Setup
 
 1. Build and deploy: `npm install`, `npm run build`, `npx scrypted login <host>`, then `npm run scrypted-deploy <host>`.
@@ -74,6 +80,12 @@ App Maison ─▶ Scrypted HomeKit ─startIntercom─▶ ce plugin ─RTP Opus 
 2. Le plugin ouvre une session RTSP vers go2rtc (OPTIONS, DESCRIBE, SETUP en TCP, PLAY) et choisit la piste audio `sendonly` qui propose l'Opus.
 3. ffmpeg encode en Opus 48 kHz mono, par trames de 20 ms, et envoie le RTP sur un port UDP local ; le plugin relaie chaque paquet sur le canal entrelacé.
 4. `stopIntercom`, la fin de ffmpeg ou la fin de la connexion RTSP arrête tout.
+
+### Prérequis
+
+- **go2rtc avec l'audio bidirectionnel pour les caméras HomeKit en Opus** : pull request [AlexxIT/go2rtc#2551](https://github.com/AlexxIT/go2rtc/pull/2551), ouverte en décembre 2026. En attendant sa fusion, construire go2rtc depuis sa branche, [`pr/homekit-backchannel`](https://github.com/Djoko-cli/go2rtc/tree/pr/homekit-backchannel) du fork Djoko-cli/go2rtc. La pull request [#2550](https://github.com/AlexxIT/go2rtc/pull/2550) corrige l'horodatage de l'audio des mêmes caméras.
+- **Une caméra HomeKit avec haut-parleur, appairée à go2rtc** (source `homekit://`), dont Scrypted joint le flux go2rtc sur 127.0.0.1.
+- **Scrypted** et son plugin HomeKit.
 
 ### Installation
 
