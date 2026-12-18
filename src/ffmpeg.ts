@@ -12,6 +12,12 @@ export function opusRtpArgs(inputArguments: string[], payloadType: number, ssrc:
     ];
 }
 
+// ffmpeg arguments: any FFmpegInput -> AAC-ELD 16 kHz mono, frames of 480 samples (30 ms), one frame per RTP
+// packet, to a local UDP port; needs an ffmpeg built with libfdk_aac
+export function eldRtpArgs(inputArguments: string[], payloadType: number, ssrc: number, port: number, bitrateKbps: number): string[] {
+    return [];
+}
+
 // ffmpeg arguments: any FFmpegInput -> raw PCM s16le 16 kHz mono, 640-byte UDP datagrams (20 ms), the format talkd reads
 export function pcmUdpArgs(inputArguments: string[], host: string, port: number): string[] {
     return [

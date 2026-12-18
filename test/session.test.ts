@@ -5,6 +5,10 @@ import { test } from 'node:test';
 import { TEST_TONE_ARGS } from '../src/ffmpeg.ts';
 import { startBackchannel } from '../src/session.ts';
 import { fakeGo2rtc } from './fake-go2rtc.ts';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const hasFfmpeg = spawnSync('ffmpeg', ['-version']).status === 0;
 const noFfmpeg = !hasFfmpeg && 'ffmpeg absent';
@@ -128,4 +132,59 @@ test('picks the sendonly audio track that offers Opus', { skip: noFfmpeg }, asyn
     assert.ok(got.setupUrl.endsWith('/trackID=2'), got.setupUrl);
     assert.ok(s.logs.some(m => m.includes('PT 0')), s.logs.join('\n'));
     srv.close();
+});
+
+const FAKE_FFMPEG = fileURLToPath(new URL('./fake-ffmpeg.mjs', import.meta.url));
+
+// go2rtc's answer for a HomeKit camera without Opus (Aqara G4): the backchannel is AAC-ELD 16 kHz,
+// written MPEG4-GENERIC, payload type 0, no fmtp
+const ELD_SDP = [
+    'v=0', 'm=video 0 RTP/AVP 96', 'a=rtpmap:96 H264/90000', 'a=control:trackID=0', 'a=recvonly',
+    'm=audio 0 RTP/AVP 97', 'a=rtpmap:97 MPEG4-GENERIC/16000/1', 'a=control:trackID=1', 'a=recvonly',
+    'm=audio 0 RTP/AVP 0', 'a=rtpmap:0 MPEG4-GENERIC/16000/1', 'a=control:trackID=2', 'a=sendonly', '',
+].join('\r\n');
+
+test('AAC-ELD: picks MPEG4-GENERIC/16000, runs the ffmpeg given with the AAC-ELD arguments, relays its packets', async () => {
+    const argsFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'intercom-eld-')), 'args.json');
+    process.env.FAKE_FFMPEG_ARGS = argsFile;
+    try {
+        const srv = await fakeGo2rtc({ sdp: ELD_SDP });
+        const logs: string[] = [];
+        const s = startBackchannel({
+            url: `rtsp://127.0.0.1:${srv.port}/cam?backchannel=1`, inputArguments: TEST_TONE_ARGS, ffmpegPath: FAKE_FFMPEG,
+            encoder: 'aac-eld', eldBitrateKbps: 32, log: m => logs.push(m),
+        });
+        await s.ready;
+        await s.stopped; // the fake ffmpeg sends 5 packets, then exits
+        const got = await srv.received;
+        srv.close();
+
+        assert.deepEqual(got.errors, []);
+        assert.ok(got.setupUrl.endsWith('/trackID=2'), got.setupUrl);
+        assert.equal(got.frames.length, 5);
+        assert.ok(got.frames.every(f => f[1] === 4 && (f[5] & 0x7f) === 0), 'interleaved channel 4, payload type 0');
+
+        const args: string[] = JSON.parse(fs.readFileSync(argsFile, 'utf8'));
+        assert.equal(args[args.indexOf('-acodec') + 1], 'libfdk_aac');
+        assert.equal(args[args.indexOf('-profile:a') + 1], 'aac_eld');
+        assert.equal(args[args.indexOf('-b:a') + 1], '32k');
+        assert.equal(args[args.indexOf('-payload_type') + 1], '0');
+        assert.ok(logs.some(m => m.includes('PT 0') && m.includes('AAC-ELD')), logs.join('\n'));
+    } finally {
+        delete process.env.FAKE_FFMPEG_ARGS;
+    }
+});
+
+test('AAC-ELD: a backchannel without MPEG4-GENERIC at 16 kHz is refused, with what it offers', async () => {
+    const at48k = ELD_SDP.replace('a=rtpmap:0 MPEG4-GENERIC/16000/1', 'a=rtpmap:0 MPEG4-GENERIC/48000/1');
+    for (const [sdp, offered] of [[undefined, 'opus'], [at48k, 'mpeg4-generic']] as [string | undefined, string][]) {
+        const srv = await fakeGo2rtc({ sdp });
+        const s = startBackchannel({
+            url: `rtsp://127.0.0.1:${srv.port}/cam?backchannel=1`, inputArguments: TEST_TONE_ARGS, ffmpegPath: FAKE_FFMPEG,
+            encoder: 'aac-eld', log: () => { },
+        });
+        await assert.rejects(s.ready, (e: Error) => /AAC-ELD 16 kHz/.test(e.message) && e.message.includes(offered));
+        await s.stopped;
+        srv.close();
+    }
 });

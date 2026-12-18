@@ -1,6 +1,7 @@
 import { ChildProcess, spawn } from 'child_process';
 import crypto from 'crypto';
 import dgram from 'dgram';
+import type { Encoder } from './encoder.ts';
 import { opusRtpArgs } from './ffmpeg.ts';
 import { MiniRtspClient, parseSdp, trackUrl } from './rtsp.ts';
 
@@ -11,6 +12,8 @@ export interface BackchannelOptions {
     url: string; // ex. rtsp://127.0.0.1:8554/camera_1?backchannel=1
     inputArguments: string[]; // ffmpeg input (HomeKit speech, test tone)
     ffmpegPath: string;
+    encoder?: Encoder; // 'opus' when absent
+    eldBitrateKbps?: number; // AAC-ELD only, ELD_BITRATE_DEFAULT when absent
     log: (message: string) => void;
 }
 
