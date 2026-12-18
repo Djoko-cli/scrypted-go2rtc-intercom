@@ -1,4 +1,5 @@
 import { spawn } from 'child_process';
+import type { Target } from './target.ts';
 
 // Encoder of the speech, chosen per camera: Opus (cameras that accept it, as the Logitech Circle View)
 // with the ffmpeg of Scrypted, or AAC-ELD (cameras without Opus, as the Aqara G4) with an ffmpeg built
@@ -94,6 +95,24 @@ export async function resolveEncoder(stored: StoredEncoder, scryptedFfmpeg: () =
     if (!await hasEncoder(ffmpegPath, 'libfdk_aac'))
         throw new Error(`le ffmpeg ${ffmpegPath} ne répond pas ou n'a pas l'encodeur libfdk_aac : l'AAC-ELD est impossible`);
     return { encoder: 'aac-eld', ffmpegPath, eldBitrateKbps: parseEldBitrate(stored.eldBitrate) };
+}
+
+// the AAC-ELD bitrate setting: null to clear it (back to ELD_BITRATE_DEFAULT), or the whole number of kbit/s
+export function parseBitrateSetting(value: unknown): string | null {
+    return '';
+}
+
+export interface StartPlan {
+    ffmpegPath: string;
+    encoder?: Encoder; // rtsp only
+    eldBitrateKbps?: number; // rtsp only
+}
+
+// what a session starts with: a udp:// target (talkd, raw PCM) takes the ffmpeg of Scrypted and no encoder;
+// an rtsp:// target the encoder of the camera
+export async function startPlan(target: Target, stored: StoredEncoder, scryptedFfmpeg: () => Promise<string>,
+    hasEncoder: (ffmpegPath: string, encoder: string) => Promise<boolean> = ffmpegHasEncoder): Promise<StartPlan> {
+    return { ffmpegPath: '' };
 }
 
 // a setting of the encoder, without its group: the mixin adds the group and the key prefix

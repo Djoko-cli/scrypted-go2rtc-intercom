@@ -7,6 +7,10 @@ import fs from 'node:fs';
 
 const args = process.argv.slice(2);
 if (process.env.FAKE_FFMPEG_ARGS) fs.writeFileSync(process.env.FAKE_FFMPEG_ARGS, JSON.stringify(args));
+if (process.env.FAKE_FFMPEG_PID) fs.writeFileSync(process.env.FAKE_FFMPEG_PID, String(process.pid));
+
+// FAKE_FFMPEG_SLEEP=1: an ffmpeg that does not answer (10 s before anything)
+if (process.env.FAKE_FFMPEG_SLEEP === '1') await new Promise(r => setTimeout(r, 10000));
 
 if (args.includes('-encoders')) {
     process.stdout.write('Encoders:\n V..... = Video\n A..... = Audio\n ------\n'

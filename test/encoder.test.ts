@@ -5,7 +5,8 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
-    ELD_BITRATE_DEFAULT, encoderSettings, ffmpegHasEncoder, parseEldBitrate, parseEncoder, resolveEncoder, validateFfmpegPath,
+    ELD_BITRATE_DEFAULT, encoderSettings, ffmpegHasEncoder, parseBitrateSetting, parseEldBitrate, parseEncoder, resolveEncoder,
+    startPlan, validateFfmpegPath,
 } from '../src/encoder.ts';
 
 const FAKE = fileURLToPath(new URL('./fake-ffmpeg.mjs', import.meta.url));
@@ -95,4 +96,57 @@ test('encoderSettings: the encoder, then the ffmpeg path and the bitrate for AAC
 
     // texts shown to the user: "vous" or impersonal, never "tu"
     for (const s of eld) assert.ok(!/\b(tu|ton|ta|tes|toi|te)\b/i.test(`${s.title} ${s.description}`), s.key);
+});
+
+test('parseBitrateSetting: emptied, the setting is cleared and the bitrate goes back to 32', () => {
+    for (const v of ['', '  ', null, undefined]) assert.equal(parseBitrateSetting(v), null, String(v));
+    assert.equal(parseBitrateSetting('24'), '24');
+    assert.equal(parseBitrateSetting(24), '24');
+    assert.equal(parseBitrateSetting(' 64 '), '64');
+    for (const v of ['15', '65', '32.5', 'abc', 0]) assert.throws(() => parseBitrateSetting(v), /de 16 à 64 kbit\/s/, String(v));
+    assert.equal(parseEldBitrate(parseBitrateSetting('') ?? undefined), 32);
+});
+
+test('startPlan: a udp:// target ignores the encoder, an rtsp:// target takes the encoder of the camera', async () => {
+    const scrypted = async () => '/usr/bin/ffmpeg';
+    const asked: string[] = [];
+    const probe = (answer: boolean) => async (p: string, e: string) => {
+        asked.push(`${p} ${e}`);
+        return answer;
+    };
+    const eld = { encoder: 'aac-eld', eldFfmpegPath: '/opt/x', eldBitrate: '24' };
+
+    // talkd reads raw PCM: the ffmpeg of Scrypted, no probe, no encoder, whatever the setting
+    assert.deepEqual(await startPlan({ kind: 'udp', host: '192.0.2.10', port: 1986 }, eld, scrypted, probe(true)),
+        { ffmpegPath: '/usr/bin/ffmpeg' });
+    assert.deepEqual(asked, []);
+
+    const rtsp = { kind: 'rtsp' as const, url: 'rtsp://127.0.0.1:8554/camera_1?backchannel=1' };
+    assert.deepEqual(await startPlan(rtsp, {}, scrypted, probe(true)),
+        { ffmpegPath: '/usr/bin/ffmpeg', encoder: 'opus', eldBitrateKbps: 32 });
+    assert.deepEqual(await startPlan(rtsp, eld, scrypted, probe(true)),
+        { ffmpegPath: '/opt/x', encoder: 'aac-eld', eldBitrateKbps: 24 });
+    await assert.rejects(startPlan(rtsp, eld, scrypted, probe(false)), /libfdk_aac/);
+});
+
+test('ffmpegHasEncoder: an ffmpeg that does not answer is a no once the bound is past, and it is killed', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'intercom-sleep-'));
+    const fake = path.join(dir, 'ffmpeg.mjs');
+    fs.copyFileSync(FAKE, fake);
+    fs.chmodSync(fake, 0o755);
+    const pidFile = path.join(dir, 'pid');
+    process.env.FAKE_FFMPEG_SLEEP = '1';
+    process.env.FAKE_FFMPEG_PID = pidFile;
+    try {
+        const t0 = Date.now();
+        assert.equal(await ffmpegHasEncoder(fake, 'libfdk_aac', 300), false);
+        const took = Date.now() - t0;
+        assert.ok(took >= 250 && took < 3000, `answered after ${took} ms`);
+        await new Promise(r => setTimeout(r, 200));
+        const pid = Number(fs.readFileSync(pidFile, 'utf8'));
+        assert.throws(() => process.kill(pid, 0), /ESRCH/, 'the ffmpeg that does not answer is killed');
+    } finally {
+        delete process.env.FAKE_FFMPEG_SLEEP;
+        delete process.env.FAKE_FFMPEG_PID;
+    }
 });
