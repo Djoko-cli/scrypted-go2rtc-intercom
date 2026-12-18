@@ -2,8 +2,8 @@ import sdk, {
     FFmpegInput, Intercom, MediaObject, MixinDeviceBase, MixinProvider, ScryptedDeviceBase, ScryptedDeviceType,
     ScryptedInterface, ScryptedMimeTypes, Setting, Settings, SettingValue, VideoCamera, WritableDeviceState,
 } from '@scrypted/sdk';
-import type { EncoderChoice, StoredEncoder } from './encoder.ts';
-import { ELD_BITRATE_MAX, ELD_BITRATE_MIN, encoderSettings, parseEncoder, resolveEncoder, validateFfmpegPath } from './encoder.ts';
+import type { StartPlan, StoredEncoder } from './encoder.ts';
+import { encoderSettings, parseBitrateSetting, parseEncoder, startPlan, validateFfmpegPath } from './encoder.ts';
 import { TEST_TONE_ARGS, TEST_TONE_UDP_ARGS } from './ffmpeg.ts';
 import { startBackchannel } from './session.ts';
 import { parseTarget } from './target.ts';
@@ -80,10 +80,10 @@ class IntercomMixin extends MixinDeviceBase<VideoCamera & Settings> implements I
             return;
         }
         if (key === `${GROUP_KEY}:eldBitrate`) {
-            const kbps = Number(value);
-            if (!Number.isInteger(kbps) || kbps < ELD_BITRATE_MIN || kbps > ELD_BITRATE_MAX)
-                throw new Error(`Débit attendu de ${ELD_BITRATE_MIN} à ${ELD_BITRATE_MAX} kbit/s`);
-            this.storage.setItem('eldBitrate', String(kbps));
+            // emptied: back to the default bitrate
+            const kbps = parseBitrateSetting(value);
+            if (kbps === null) this.storage.removeItem('eldBitrate');
+            else this.storage.setItem('eldBitrate', kbps);
             this.onDeviceEvent(ScryptedInterface.Settings, undefined).catch(() => { });
             return;
         }
@@ -132,27 +132,23 @@ class IntercomMixin extends MixinDeviceBase<VideoCamera & Settings> implements I
         const target = parseTarget(url);
         const log = (message: string) => this.console.log(message);
 
-        let session: { stop: () => void; ready: Promise<void> };
-        if (target.kind === 'udp') {
-            // talkd reads raw PCM: the encoder setting does not apply
-            const ffmpegPath = await mediaManager.getFFmpegPath();
+        // talkd (udp://) reads raw PCM: the encoder setting does not apply to it
+        let plan: StartPlan;
+        try {
+            plan = await startPlan(target, this.storedEncoder(), () => mediaManager.getFFmpegPath());
+        } catch (e) {
             if (generation !== this.generation) return;
-            session = startUdpVoice({ host: target.host, port: target.port, inputArguments: input.inputArguments, ffmpegPath, log });
-        } else {
-            let choice: EncoderChoice;
-            try {
-                choice = await resolveEncoder(this.storedEncoder(), () => mediaManager.getFFmpegPath());
-            } catch (e) {
-                if (generation !== this.generation) return;
-                this.console.error('intercom: ' + (e as Error).message);
-                throw e;
-            }
-            if (generation !== this.generation) return;
-            session = startBackchannel({
-                url, inputArguments: input.inputArguments, ffmpegPath: choice.ffmpegPath,
-                encoder: choice.encoder, eldBitrateKbps: choice.eldBitrateKbps, log,
-            });
+            this.console.error('intercom: ' + (e as Error).message);
+            throw e;
         }
+        if (generation !== this.generation) return;
+
+        const session = target.kind === 'udp'
+            ? startUdpVoice({ host: target.host, port: target.port, inputArguments: input.inputArguments, ffmpegPath: plan.ffmpegPath, log })
+            : startBackchannel({
+                url, inputArguments: input.inputArguments, ffmpegPath: plan.ffmpegPath,
+                encoder: plan.encoder, eldBitrateKbps: plan.eldBitrateKbps, log,
+            });
         // registered before the handshake, so stopIntercom can abort it
         this.stopSession = session.stop;
 

@@ -99,7 +99,11 @@ export async function resolveEncoder(stored: StoredEncoder, scryptedFfmpeg: () =
 
 // the AAC-ELD bitrate setting: null to clear it (back to ELD_BITRATE_DEFAULT), or the whole number of kbit/s
 export function parseBitrateSetting(value: unknown): string | null {
-    return '';
+    if (value === null || value === undefined || (typeof value === 'string' && !value.trim())) return null;
+    const n = typeof value === 'number' ? value : Number(String(value).trim());
+    if (!Number.isInteger(n) || n < ELD_BITRATE_MIN || n > ELD_BITRATE_MAX)
+        throw new Error(`Débit attendu de ${ELD_BITRATE_MIN} à ${ELD_BITRATE_MAX} kbit/s`);
+    return String(n);
 }
 
 export interface StartPlan {
@@ -112,7 +116,8 @@ export interface StartPlan {
 // an rtsp:// target the encoder of the camera
 export async function startPlan(target: Target, stored: StoredEncoder, scryptedFfmpeg: () => Promise<string>,
     hasEncoder: (ffmpegPath: string, encoder: string) => Promise<boolean> = ffmpegHasEncoder): Promise<StartPlan> {
-    return { ffmpegPath: '' };
+    if (target.kind === 'udp') return { ffmpegPath: await scryptedFfmpeg() };
+    return resolveEncoder(stored, scryptedFfmpeg, hasEncoder);
 }
 
 // a setting of the encoder, without its group: the mixin adds the group and the key prefix
