@@ -40,6 +40,7 @@ test('ffmpegHasEncoder: reads -encoders; a yes is kept for its path, a no is ask
     try {
         delete process.env.FAKE_FFMPEG_FDK;
         assert.equal(await ffmpegHasEncoder(fake, 'libfdk_aac'), false);
+        assert.equal(await ffmpegHasEncoder(fake, 'libfdk_aac'), false, 'a no stays a no');
         assert.equal(await ffmpegHasEncoder(fake, 'libopus'), true);
         process.env.FAKE_FFMPEG_FDK = '1';
         assert.equal(await ffmpegHasEncoder(fake, 'libfdk_aac'), true, 'the no was not kept');
