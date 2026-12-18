@@ -139,9 +139,13 @@ test('ffmpegHasEncoder: an ffmpeg that does not answer is a no once the bound is
     process.env.FAKE_FFMPEG_PID = pidFile;
     try {
         const t0 = Date.now();
-        assert.equal(await ffmpegHasEncoder(fake, 'libfdk_aac', 300), false);
+        const answer = ffmpegHasEncoder(fake, 'libfdk_aac', 1000);
+        // the fake writes its PID once node has started: wait for it within the bound, not after
+        while (!fs.existsSync(pidFile) && Date.now() - t0 < 900) await new Promise(r => setTimeout(r, 20));
+        assert.equal(await answer, false);
         const took = Date.now() - t0;
-        assert.ok(took >= 250 && took < 3000, `answered after ${took} ms`);
+        assert.ok(took >= 950 && took < 5000, `answered after ${took} ms`);
+        assert.ok(fs.existsSync(pidFile), 'the fake ffmpeg started within the bound');
         await new Promise(r => setTimeout(r, 200));
         const pid = Number(fs.readFileSync(pidFile, 'utf8'));
         assert.throws(() => process.kill(pid, 0), /ESRCH/, 'the ffmpeg that does not answer is killed');
