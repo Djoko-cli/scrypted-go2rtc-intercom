@@ -1,12 +1,12 @@
 {
   "name": "@djoko/scrypted-go2rtc-intercom",
-  "version": "0.1.0",
-  "description": "Two-way audio (Intercom) for existing RTSP cameras through a go2rtc backchannel (?backchannel=1), or raw PCM over UDP to talkd.",
+  "version": "0.2.0",
+  "description": "Two-way audio (Intercom) for existing RTSP cameras through a go2rtc backchannel (?backchannel=1), in Opus or AAC-ELD, or raw PCM over UDP to talkd.",
   "author": "Djoko",
   "license": "MIT",
   "scripts": {
-    "build": "scrypted-webpack",
-    "prepublishOnly": "NODE_ENV=production scrypted-webpack",
+    "build": "tsc --noEmit && scrypted-webpack",
+    "prepublishOnly": "tsc --noEmit && NODE_ENV=production scrypted-webpack",
     "scrypted-deploy": "scrypted-deploy",
     "scrypted-debug": "scrypted-debug",
     "scrypted-deploy-debug": "scrypted-deploy-debug",

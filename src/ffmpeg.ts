@@ -15,7 +15,19 @@ export function opusRtpArgs(inputArguments: string[], payloadType: number, ssrc:
 // ffmpeg arguments: any FFmpegInput -> AAC-ELD 16 kHz mono, frames of 480 samples (30 ms), one frame per RTP
 // packet, to a local UDP port; needs an ffmpeg built with libfdk_aac
 export function eldRtpArgs(inputArguments: string[], payloadType: number, ssrc: number, port: number, bitrateKbps: number): string[] {
-    return [];
+    return [
+        '-hide_banner', '-loglevel', 'error',
+        '-fflags', '+nobuffer', '-flags', 'low_delay', '-analyzeduration', '0', '-probesize', '32',
+        ...inputArguments,
+        '-vn', '-sn', '-dn',
+        // -frame_length 480: HomeKit frames (512 without it); +global_header: libfdk_aac refuses RTP without it;
+        // below 28 kbit/s libfdk_aac adds SBR by itself
+        '-acodec', 'libfdk_aac', '-profile:a', 'aac_eld', '-ar', '16000', '-ac', '1',
+        '-frame_length', '480', '-flags', '+global_header', '-b:a', `${bitrateKbps}k`,
+        // -muxdelay 0: one frame per RTP packet (ffmpeg groups up to 0.7 s of frames otherwise)
+        '-payload_type', String(payloadType), '-ssrc', String(ssrc), '-muxdelay', '0',
+        '-f', 'rtp', `rtp://127.0.0.1:${port}?pkt_size=1200`,
+    ];
 }
 
 // ffmpeg arguments: any FFmpegInput -> raw PCM s16le 16 kHz mono, 640-byte UDP datagrams (20 ms), the format talkd reads

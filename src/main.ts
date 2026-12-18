@@ -2,6 +2,8 @@ import sdk, {
     FFmpegInput, Intercom, MediaObject, MixinDeviceBase, MixinProvider, ScryptedDeviceBase, ScryptedDeviceType,
     ScryptedInterface, ScryptedMimeTypes, Setting, Settings, SettingValue, VideoCamera, WritableDeviceState,
 } from '@scrypted/sdk';
+import type { EncoderChoice, StoredEncoder } from './encoder.ts';
+import { ELD_BITRATE_MAX, ELD_BITRATE_MIN, encoderSettings, parseEncoder, resolveEncoder, validateFfmpegPath } from './encoder.ts';
 import { TEST_TONE_ARGS, TEST_TONE_UDP_ARGS } from './ffmpeg.ts';
 import { startBackchannel } from './session.ts';
 import { parseTarget } from './target.ts';
@@ -23,6 +25,15 @@ class IntercomMixin extends MixinDeviceBase<VideoCamera & Settings> implements I
         return this.storage.getItem('backchannelUrl') || '';
     }
 
+    // encoder of the speech: no key stored (a camera set up before) means Opus
+    private storedEncoder(): StoredEncoder {
+        return {
+            encoder: this.storage.getItem('encoder'),
+            eldFfmpegPath: this.storage.getItem('eldFfmpegPath'),
+            eldBitrate: this.storage.getItem('eldBitrate'),
+        };
+    }
+
     async getSettings(): Promise<Setting[]> {
         const settings: Setting[] = this.mixinDeviceInterfaces.includes(ScryptedInterface.Settings)
             ? await this.mixinDevice.getSettings()
@@ -38,6 +49,7 @@ class IntercomMixin extends MixinDeviceBase<VideoCamera & Settings> implements I
                 value: this.backchannelUrl,
                 placeholder: 'rtsp://127.0.0.1:8554/<flux>?backchannel=1',
             },
+            ...encoderSettings(this.storedEncoder()).map(s => ({ ...s, key: `${GROUP_KEY}:${s.key}`, group: GROUP })),
             {
                 key: `${GROUP_KEY}:test`,
                 group: GROUP,
@@ -54,6 +66,24 @@ class IntercomMixin extends MixinDeviceBase<VideoCamera & Settings> implements I
             const url = String(value ?? '').trim();
             if (url) parseTarget(url);
             this.storage.setItem('backchannelUrl', url);
+            this.onDeviceEvent(ScryptedInterface.Settings, undefined).catch(() => { });
+            return;
+        }
+        if (key === `${GROUP_KEY}:encoder`) {
+            this.storage.setItem('encoder', parseEncoder(value));
+            this.onDeviceEvent(ScryptedInterface.Settings, undefined).catch(() => { });
+            return;
+        }
+        if (key === `${GROUP_KEY}:eldFfmpegPath`) {
+            this.storage.setItem('eldFfmpegPath', validateFfmpegPath(String(value ?? '').trim()));
+            this.onDeviceEvent(ScryptedInterface.Settings, undefined).catch(() => { });
+            return;
+        }
+        if (key === `${GROUP_KEY}:eldBitrate`) {
+            const kbps = Number(value);
+            if (!Number.isInteger(kbps) || kbps < ELD_BITRATE_MIN || kbps > ELD_BITRATE_MAX)
+                throw new Error(`Débit attendu de ${ELD_BITRATE_MIN} à ${ELD_BITRATE_MAX} kbit/s`);
+            this.storage.setItem('eldBitrate', String(kbps));
             this.onDeviceEvent(ScryptedInterface.Settings, undefined).catch(() => { });
             return;
         }
@@ -99,14 +129,30 @@ class IntercomMixin extends MixinDeviceBase<VideoCamera & Settings> implements I
         if (generation !== this.generation) return;
         if (!input.inputArguments?.length) throw new Error('entrée audio sans arguments ffmpeg');
 
-        const ffmpegPath = await mediaManager.getFFmpegPath();
-        if (generation !== this.generation) return;
-
         const target = parseTarget(url);
         const log = (message: string) => this.console.log(message);
-        const session = target.kind === 'udp'
-            ? startUdpVoice({ host: target.host, port: target.port, inputArguments: input.inputArguments, ffmpegPath, log })
-            : startBackchannel({ url, inputArguments: input.inputArguments, ffmpegPath, log });
+
+        let session: { stop: () => void; ready: Promise<void> };
+        if (target.kind === 'udp') {
+            // talkd reads raw PCM: the encoder setting does not apply
+            const ffmpegPath = await mediaManager.getFFmpegPath();
+            if (generation !== this.generation) return;
+            session = startUdpVoice({ host: target.host, port: target.port, inputArguments: input.inputArguments, ffmpegPath, log });
+        } else {
+            let choice: EncoderChoice;
+            try {
+                choice = await resolveEncoder(this.storedEncoder(), () => mediaManager.getFFmpegPath());
+            } catch (e) {
+                if (generation !== this.generation) return;
+                this.console.error('intercom: ' + (e as Error).message);
+                throw e;
+            }
+            if (generation !== this.generation) return;
+            session = startBackchannel({
+                url, inputArguments: input.inputArguments, ffmpegPath: choice.ffmpegPath,
+                encoder: choice.encoder, eldBitrateKbps: choice.eldBitrateKbps, log,
+            });
+        }
         // registered before the handshake, so stopIntercom can abort it
         this.stopSession = session.stop;
 
